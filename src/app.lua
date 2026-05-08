@@ -11,61 +11,14 @@ local tsmatconsole = {}
 tsmatconsole.session = ""								-- Ubus rpc session of that user who logged in the web UI.
 tsmatconsole.modal = ""								-- "opened" or "closed" are only possible
 tsmatconsole.conn = nil								-- Ubus connection
-tsmatconsole.fds = nil                                -- File descriptor
-tsmatconsole.fds_ev = nil                             -- Event loop descriptor
-tsmatconsole.pipeout_file = "/tmp/wspipeout.fifo"	    -- Gwsocket creates it
 tsmatconsole.pipein_file = "/tmp/wspipein.fifo"       -- Gwsocket creates it
 
 
 function tsmatconsole:init()
-	if not tsmatconsole.fds then
-		tsmatconsole.fds = F.open(tsmatconsole.pipeout_file, F.O_RDONLY + F.O_NONBLOCK)
-		tsmatconsole.conn = ubus.connect()
-		if not tsmatconsole.conn then
-			error("Failed to connect to ubus")
-		end
+	tsmatconsole.conn = ubus.connect()
+	if not tsmatconsole.conn then
+		error("Failed to connect to ubus")
 	end
-end
-
-function tsmatconsole:poll()
-    if not tsmatconsole.fds_ev then
-        tsmatconsole.fds_ev = uloop.fd_add(tsmatconsole.fds, function(ufd, events)
-            local message_from_browser, err, errcode = U.read(tsmatconsole.fds, 1024)
-
-            if message_from_browser and (not err) then
-				local ubus_response = {}
-				local web_browser_data = luci.jsonc.parse(message_from_browser)
-
-                print('[tsmatconsole] web_browser_data: ', luci.util.dumptable(web_browser_data))
-
-				local at_command = web_browser_data and web_browser_data["AT_command"] or nil
-				if at_command then
-					ubus_response = util.ubus("tsmodem.driver", "send_at", { ["command"] = at_command })
-				end
-            end
-
-			if message_from_browser and (not err) then
-				local ubus_response = {}
-				local web_browser_data = luci.jsonc.parse(message_from_browser)
-
-                print('[tsmatconsole] web_browser_data: ', luci.util.dumptable(web_browser_data))
-
-				local proto = web_browser_data and web_browser_data["proto"] or nil
-				if proto and proto == "ubus" then
-					local uuid = web_browser_data["uuid"]
-					local obj = web_browser_data["obj"]
-					local method = web_browser_data["method"]
-					local params = web_browser_data["params"]
-					ubus_response = util.ubus(obj, method, params) or {}
-					ubus_response["uuid"] = uuid
-
-					local shell_command = string.format("echo '%s' > %s", util.serialize_json(ubus_response), tsmatconsole.pipein_file)
-					sys.process.exec({"/bin/sh", "-c", shell_command }, true, true, false)
-				end
-			end
-
-        end, uloop.ULOOP_READ)
-    end
 end
 
 function tsmatconsole:subscribe_ubus()
@@ -91,5 +44,4 @@ end
 tsmatconsole:init()
 uloop.init()
 tsmatconsole:subscribe_ubus()
-tsmatconsole:poll()
 uloop.run()

@@ -5,28 +5,57 @@ STOP=80
 USE_PROCD=1
 
 SERVICE=/usr/sbin/tsmatconsole
+SERVICE_PID_FILE=/var/run/tsmatconsole.pid
 SERVICE_USE_PID=1
 
-  . /lib/functions.sh
+. /lib/functions.sh
 INCLUDE_ONLY=1 . $SERVICE
 
 start_service() {
     procd_open_instance 'tsmatconsole'
-
+    
     procd_set_param respawn 3600 5 0
     procd_set_param stdout 1
+    procd_set_param stderr 1
     procd_set_param command $SERVICE
     procd_set_param pidfile $SERVICE_PID_FILE
     procd_close_instance
-
 }
 
-service_triggers()
-{
+service_triggers() {
     procd_add_reload_trigger "tsmatconsole"
 }
 
 stop_service() {
-    kill -9 `ps | grep '/usr/lib/lua/tsmatconsole/app.lua' | grep -v grep | awk '{print $1}'`
-    rm /var/run/tsmatconsole.pid
+    # Попробовать найти PID из PID-файла
+    if [ -f "$SERVICE_PID_FILE" ]; then
+        local pid=$(cat "$SERVICE_PID_FILE" 2>/dev/null)
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            echo "Stopping tsmatconsole (PID: $pid)"
+            kill "$pid"
+            # Дать время на корректное завершение
+            sleep 2
+            # Если всё ещё работает, принудительно завершить
+            if kill -0 "$pid" 2>/dev/null; then
+                echo "Force killing tsmatconsole"
+                kill -9 "$pid"
+            fi
+        fi
+        rm -f "$SERVICE_PID_FILE"
+    else
+        # Если PID-файла нет, ищем процесс по имени
+        local pids=$(pgrep -f "/usr/lib/lua/tsmatconsole/app.lua")
+        if [ -n "$pids" ]; then
+            echo "Stopping tsmatconsole processes: $pids"
+            kill $pids
+            sleep 2
+            # Принудительно завершить оставшиеся
+            pids=$(pgrep -f "/usr/lib/lua/tsmatconsole/app.lua")
+            if [ -n "$pids" ]; then
+                kill -9 $pids
+            fi
+        else
+            echo "tsmatconsole is not running"
+        fi
+    fi
 }

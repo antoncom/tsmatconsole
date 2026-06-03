@@ -5,23 +5,37 @@ SERVICE_PID_FILE=/var/run/tsmatconsole.pid
 APP=$0
 
 usage() {
-    echo "Usage: $APP [ COMMAND [ OPTIONS ] ]"
-    echo "Without any command tsmatconsole will be run in the foreground mode"
-    echo
-    echo "Commands are:"
-    echo "    start|stop|restart|reload     controlling the daemon"
+    echo "Usage: $APP [ COMMAND ]"
     doexit
 }
+
 callinit() {
-    [ -x $INITFILE ] || {
+    [ -x "$INITFILE" ] || {
         echo "No init file '$INITFILE'"
-        return
+        return 1
     }
-    exec $INITFILE $1
+    "$INITFILE" "$1"
     RETVAL=$?
 }
+
 run() {
-    exec /usr/bin/lua /usr/lib/lua/tsmatconsole/app.lua
+    uci set tsmatconsole.debug.enable='0'
+    uci commit
+    /usr/bin/lua /usr/lib/lua/tsmatconsole/app.lua
+    RETVAL=$?
+}
+
+debug() {
+    /etc/init.d/tsmatconsole stop
+
+    uci set tsmatconsole.debug.enable='1'
+    uci commit
+
+    echo "----------------------------"
+    echo "|  Tsmatconsole debug started |"
+    echo "----------------------------"
+
+    /usr/bin/lua /usr/lib/lua/tsmatconsole/app.lua
     RETVAL=$?
 }
 
@@ -32,19 +46,25 @@ doexit() {
 [ -n "$INCLUDE_ONLY" ] && return
 
 CMD="$1"
-[ -z $CMD ] && {
+[ -z "$CMD" ] && {
     run
     doexit
 }
 shift
-# See how we were called.
+
 case "$CMD" in
     start|stop|restart|reload)
-        callinit $CMD
+        callinit "$CMD"
+        ;;
+    debug)
+        debug
+        ;;
+    help)
+        usage
         ;;
     *)
         RETVAL=1
-        usage $0
+        usage
         ;;
 esac
 
